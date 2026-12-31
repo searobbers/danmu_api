@@ -1,5 +1,6 @@
 // SenPlayer adapter for LogVar danmu_api, AGPL-3.0. See LICENSE.
 import { getCache } from '@vercel/functions';
+import { pipeline } from 'node:stream/promises';
 import { randomInt } from 'node:crypto';
 import { handleRequestWithTrace } from '../danmu_api/worker.js';
 import { getBangumi } from '../danmu_api/apis/dandan-api.js';
@@ -8,7 +9,7 @@ const config = {
   PLATFORM_ORDER:'qq,qiyi,bilibili1,imgo,youku',
   TENCENT_CONCURRENCY:'10', IQIYI_CONCURRENCY:'10',
   SEARCH_CACHE_MINUTES:'30', COMMENT_CACHE_MINUTES:'20',
-  DANMU_LIMIT:'15', RATE_LIMIT_MAX_REQUESTS:'12',
+  DANMU_LIMIT:'0', RATE_LIMIT_MAX_REQUESTS:'12',
   LOG_LEVEL:'warn', FAVORITE_REQUIRE_ADMIN:'true'
 };
 const local = new Map();
@@ -46,7 +47,10 @@ export default async function handler(req,res) {
   };
   const send=async r=>{
     res.setHeader('Content-Type',r.headers.get('content-type')||'application/json');
-    return res.status(r.status).send(Buffer.from(await r.arrayBuffer()));
+    // Send large comment payloads without buffering a second copy in the adapter.
+    res.status(r.status);
+    if (!r.body) return res.end();
+    await pipeline(r.body, res);
   };
   try {
     if(id) {
@@ -61,7 +65,7 @@ export default async function handler(req,res) {
       if(!video) return fail(res,404);
       const params=new URLSearchParams({url:video});
       if(url.searchParams.get('format')==='xml') params.set('format','xml');
-      return send(await call('comment',params));
+      return await send(await call('comment',params));
     }
     let body;
     if(path==='match') {
@@ -70,7 +74,7 @@ export default async function handler(req,res) {
       body=JSON.stringify({fileName:input.fileName});
     }
     const result=await call(path,url.searchParams,body);
-    if(!result.ok) return send(result);
+    if(!result.ok) return await send(result);
     const data=await result.json();
     const bucket=randomInt(10000,210000);
     const urls=[], shows=[];
@@ -97,6 +101,10 @@ export default async function handler(req,res) {
     return res.status(200).json(data);
   } catch (err) {
     console.warn('Player request failed',err.name);
+    if (res.headersSent || res.destroyed) {
+      if (!res.destroyed) res.destroy();
+      return;
+    }
     return fail(res,502);
   }
 }
