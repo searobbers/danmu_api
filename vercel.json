@@ -1,27 +1,5 @@
 {
-  "version": 2,
-  "builds": [
-    {
-      "src": "danmu_api/worker.js",
-      "use": "@vercel/node"
-    }
-  ],
-  "routes": [
-    {
-      "src": "/",
-      "dest": "/danmu_api/worker.js"
-    },
-    {
-      "src": "/api/(.*)",
-      "dest": "/danmu_api/worker.js"
-    },
-    {
-      "src": "/([^/]+)/api/(.*)",
-      "dest": "/danmu_api/worker.js"
-    },
-    {
-      "src": "/(.*)",
-      "dest": "/danmu_api/worker.js"
-    }
-  ]
+  "regions": ["sin1"],
+  "functions": {"api/index.js": {"maxDuration": 60, "includeFiles":"danmu_api/**"}},
+  "rewrites": [{"source": "/(.*)", "destination": "/api/index"}]
 }

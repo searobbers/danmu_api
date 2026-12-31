@@ -1,0 +1,6 @@
+node_modules
+.env*
+.cache
+danmu_api/tests
+config
+.git
