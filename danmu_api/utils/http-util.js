@@ -20,10 +20,14 @@ export { toLogSourceName, jsonResponse, xmlResponse, binResponse, buildQueryStri
 function upstreamTimeout(options) {
   const configured = parseInt(options.timeout || globals.vodRequestTimeout || '5000', 10) || 5000;
   const trace = currentTrace();
-  if (trace?.path !== '/api/v2/match' || !Number.isFinite(trace.startedAt)) return configured;
-  const remaining = trace.startedAt + 3800 - Date.now();
+  if (!Number.isFinite(trace?.startedAt)) return configured;
+  const budget = trace.path === '/api/v2/match' ? 2900
+    : ['/api/v2/search/episodes','/api/v2/search/anime'].includes(trace.path) ? 5500
+    : trace.path === '/api/v2/comment' ? 45000 : 0;
+  if (!budget) return configured;
+  const remaining = trace.startedAt + budget - Date.now();
   if (remaining <= 0) {
-    const error = new DOMException('Automatic match deadline exceeded', 'TimeoutError');
+    const error = new DOMException('Search deadline exceeded', 'TimeoutError');
     recordHttpFailure(error);
     throw error;
   }
@@ -473,7 +477,7 @@ async function httpGetBody(url, options = {}) {
   }
 
   // 从 options 中获取重试次数，默认为 0
-  const maxRetries = parseInt(options.retries || '0', 10) || 0;
+  const maxRetries = currentTrace()?.path === '/api/v2/match' ? 0 : (parseInt(options.retries || '0', 10) || 0);
   // GET 与 POST 行为保持一致：默认跟随重定向，allow_redirects 为 false 时禁止（用于截获 302 Location）
   const allow_redirects = options.allow_redirects !== false;
   // 提取允许放行的特定状态码白名单
@@ -698,7 +702,7 @@ export async function httpPost(url, body, options = {}) {
 
 async function httpPostBody(url, body, options = {}) {
   // 从 options 中获取重试次数，默认为 0
-  const maxRetries = parseInt(options.retries || '0', 10) || 0;
+  const maxRetries = currentTrace()?.path === '/api/v2/match' ? 0 : (parseInt(options.retries || '0', 10) || 0);
   const validStatusCodes = Array.isArray(options.validStatusCodes) ? options.validStatusCodes : [];
   let lastError;
 

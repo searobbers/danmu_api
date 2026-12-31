@@ -4,9 +4,14 @@ import { pipeline } from 'node:stream/promises';
 import { randomInt } from 'node:crypto';
 import { handleRequestWithTrace } from '../danmu_api/worker.js';
 import { getBangumi } from '../danmu_api/apis/dandan-api.js';
+const domestic = ['tencent','iqiyi','imgo','sohu'];
+const animation = ['bilibili','dandan','animeko','bahamut'];
+const direct = [...domestic, ...animation];
 const config = {
-  SOURCE_ORDER:'360,iqiyi,tencent,bilibili,imgo',
-  PLATFORM_ORDER:'qq,qiyi,bilibili1,imgo,youku',
+  SOURCE_ORDER:'360,iqiyi,tencent,bilibili,imgo,sohu,douban,dandan,animeko,bahamut',
+  MERGE_SOURCE_PAIRS:[domestic.join('&'),animation.join('&'), ...direct].join(','),
+  PLATFORM_ORDER:'qq&qiyi&imgo&sohu&bilibili1&dandan&animeko&bahamut,qq,qiyi,bilibili1,imgo,youku,sohu,dandan,animeko,bahamut',
+  GROUP_MINUTE:'1', YOUKU_CONCURRENCY:'6',
   TENCENT_CONCURRENCY:'10', IQIYI_CONCURRENCY:'10',
   SEARCH_CACHE_MINUTES:'30', COMMENT_CACHE_MINUTES:'20',
   DANMU_LIMIT:'0', RATE_LIMIT_MAX_REQUESTS:'12',
@@ -81,7 +86,10 @@ export default async function handler(req,res) {
     const add=e=>{
       if(!e.url || urls.length>=9999) return false;
       e.episodeId=bucket*10000+urls.length;
-      urls.push(e.url);
+      // The catalog must retain the source for non-URL anime episode IDs.
+      const label=e.episodeTitle?.match(/^【(dandan|animeko|bahamut)】/)?.[1];
+      const video=label && /^\d+$/.test(e.url) ? label+':'+e.url : e.url;
+      urls.push(video);
       return true;
     };
     if(data.matches) data.matches=data.matches.filter(add);

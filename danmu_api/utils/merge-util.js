@@ -312,6 +312,11 @@ function extractLeadTitleTag(title) {
     return match ? match[1].trim() : '';
 }
 
+function explicitSenEpisode(title) {
+    const match = String(title || '').match(/第\s*(\d+(?:\.\d+)?)\s*[集话話]/);
+    return match ? Number(match[1]) : null;
+}
+
 /**
  * 转义正则表达式特殊字符
  * 防止动态构建正则时注入危险字符
@@ -3127,6 +3132,18 @@ async function processMergeTask(params) {
                         const specialP       = getSpecialEpisodeType(cleanTitleP);
                         const specialS       = getSpecialEpisodeType(cleanTitleS);
                         const infoP          = extractEpisodeInfo(cleanTitleP, currentPrimarySource);
+
+                        // Some split seasons restart their local index at zero while
+                        // titles still use absolute episode numbers. Do not pair E13 with E1.
+                        if (globals.deployPlatform === 'vercel' && !customRule) {
+                            const primaryNo = explicitSenEpisode(targetLink.title);
+                            const secondaryNo = explicitSenEpisode(sourceLink.title);
+                            const occupied = targetLink.url?.split(MERGE_DELIMITER)
+                                .some(part => part.startsWith(secSource + ':'));
+                            if (occupied || (primaryNo != null && secondaryNo != null && primaryNo !== secondaryNo)) {
+                                continue;
+                            }
+                        }
 
                         // PV 不匹配正片
                         if (infoS.isPV && !specialP) {

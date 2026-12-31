@@ -5010,8 +5010,21 @@ export async function getCommentByUrl(videoUrl, queryFormat, segmentFlag, includ
       );
     }
 
-    // 验证URL格式
-    if (!videoUrl.startsWith('http')) {
+    // An internal SenPlayer catalog may contain per-platform IDs and merged links.
+    // Validate each part before dispatch, retaining the public-host checks below.
+    const catalogParts = videoUrl.split(MERGE_DELIMITER);
+    const catalogTarget = globals.deployPlatform === 'vercel' && !segmentFlag &&
+      catalogParts.length <= 10 && catalogParts.every(part => {
+        const separator = part.indexOf(':');
+        if (separator < 1) return false;
+        const key = part.slice(0, separator);
+        const target = part.slice(key.length + 1);
+        if (!globals.sourceOrderArr.includes(key)) return false;
+        if (['animeko','bahamut','dandan'].includes(key)) return /^\d+$/.test(target);
+        return ['tencent','iqiyi','imgo','sohu','bilibili'].includes(key)
+          && /^https?:\/\//i.test(target) && isPublicHttpUrl(target);
+      });
+    if (!catalogTarget && !videoUrl.startsWith('http')) {
       log("error", "[system] [LogVar-API] Invalid url format, must start with http or https");
       phase('弹幕·地址解析', {
         status: 'fail',
@@ -5039,6 +5052,9 @@ export async function getCommentByUrl(videoUrl, queryFormat, segmentFlag, includ
       );
     }
 
+    if (catalogParts.length > 1 && !catalogTarget && globals.deployPlatform === 'vercel') {
+      return jsonResponse({ errorCode: 400, success: false, errorMessage: 'Invalid catalog entry', count: 0, comments: [] }, 400);
+    }
     log("info", `[system] [LogVar-API] Processing comment request for URL: ${videoUrl}`);
 
     let url = videoUrl;
@@ -5110,6 +5126,7 @@ export async function getCommentByUrl(videoUrl, queryFormat, segmentFlag, includ
     }
 
     const fetchUrlDanmus = async () => {
+      if (catalogTarget) return fetchMergedComments(url, null, null);
       let fetched = [];
       // 根据URL域名判断平台并获取弹幕
       if (url.includes('.qq.com')) {
