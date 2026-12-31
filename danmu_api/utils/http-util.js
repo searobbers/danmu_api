@@ -1,4 +1,5 @@
 import { globals } from '../configs/globals.js';
+import { currentTrace } from './pipeline-trace.js';
 import { log, observeProbeHttp } from './log-util.js'
 import { AsyncLocalStorage } from 'node:async_hooks';
 import https from 'node:https';
@@ -13,6 +14,21 @@ import {
   resolveSsrfPolicy,
 } from './http-shared-ssrf.js';
 export { toLogSourceName, jsonResponse, xmlResponse, binResponse, buildQueryString, sortedQueryString, updateQueryString, getPathname } from './http-shared.js';
+
+// Keep automatic matching responsive even when multiple sources stall.
+// Use one shared deadline for searches, episode lookups and retries.
+function upstreamTimeout(options) {
+  const configured = parseInt(options.timeout || globals.vodRequestTimeout || '5000', 10) || 5000;
+  const trace = currentTrace();
+  if (trace?.path !== '/api/v2/match' || !Number.isFinite(trace.startedAt)) return configured;
+  const remaining = trace.startedAt + 3800 - Date.now();
+  if (remaining <= 0) {
+    const error = new DOMException('Automatic match deadline exceeded', 'TimeoutError');
+    recordHttpFailure(error);
+    throw error;
+  }
+  return Math.min(configured, remaining);
+}
 
 // 跨异步生命周期链路的日志上下文追踪器
 export const sourceLogContext = new AsyncLocalStorage();
@@ -483,7 +499,7 @@ async function httpGetBody(url, options = {}) {
     }
 
     // 设置超时时间（默认5秒）
-    const timeout = parseInt(options.timeout || globals.vodRequestTimeout || '5000', 10) || 5000;
+    const timeout = upstreamTimeout(options);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeout);
 
@@ -704,7 +720,7 @@ async function httpPostBody(url, body, options = {}) {
     }
 
     // 设置超时时间（默认5秒）
-    const timeout = parseInt(options.timeout || globals.vodRequestTimeout || '5000', 10) || 5000;
+    const timeout = upstreamTimeout(options);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeout);
 
@@ -955,7 +971,7 @@ async function httpGetWithStreamCheckBody(url, options, checkCallback) {
   const { headers = {}, sniffLimit } = options;
   // 默认限制为 32KB
   const SNIFF_LIMIT = parseInt(sniffLimit || '32768', 10) || 32768;
-  const timeout = parseInt(options.timeout || globals.vodRequestTimeout || '5000', 10) || 5000;
+  const timeout = upstreamTimeout(options);
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeout);
